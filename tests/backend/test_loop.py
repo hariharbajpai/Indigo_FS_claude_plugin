@@ -415,3 +415,73 @@ class RenameTests(Base):
         self.assertNotIn("agent.renamed", events)
         self.s.rename_agent("chief", "Arjun")
         self.assertIn("agent.renamed", [e["type"] for e in self.s.list_events()])
+
+
+class WebAndImageTests(Base):
+    def test_web_sources_are_listed_in_the_owner_report(self):
+        self.w.submit_work_request("ICAO ka unstable approach definition kya hai?")
+        [c] = self.run_one("chief")
+        self.assertIn("Web search:", c["prompt"])
+        aid = c["activation_id"]
+        for bad in ("", "icao.int/page", "javascript:alert(1)", "https://x y"):
+            with self.assertRaises(Invalid):
+                self.o.tool_record_web_source(aid, "WR-1", bad, "ICAO page")
+        with self.assertRaises(Invalid):
+            self.o.tool_record_web_source(aid, "WR-1", "https://www.icao.int/a", "  ")
+        url = "https://www.icao.int/safety/a"
+        self.o.tool_record_web_source(aid, "WR-1", url, "ICAO stabilised approach", "the definition")
+        self.o.tool_record_web_source(aid, "WR-1", url, "ICAO stabilised approach", "again")  # one entry per page
+        self.o.tool_report(aid, "WR-1", "Not in the manuals; ICAO says ... [Web: ICAO stabilised approach, " + url + "]")
+        [rep] = self.s.list_messages(kind="report")
+        self.assertIn("Web search was used", rep["body"])
+        self.assertEqual(rep["body"].count(url), 2)  # the agent's citation plus the one listed line
+        self.assertIn("used for: the definition", rep["body"])
+
+    def test_heads_record_for_their_own_tasks_and_the_checker_cannot(self):
+        self.w.submit_work_request("Engine aur crew dono check karo")
+        [c] = self.run_one("chief")
+        self.brief(c["activation_id"])
+        self.o.activation_done(c["activation_id"], "briefed")
+        nw = self.o.next_work()
+        [ck] = nw["activations"]
+        self.assertNotIn("Web search:", ck["prompt"])
+        with self.assertRaises(Conflict):
+            self.o.tool_record_web_source(ck["activation_id"], "TK-1", "https://faa.gov/a", "FAA")
+        self.o.tool_submit_source_pack(ck["activation_id"], [
+            {"task_id": t, "coverage": "none", "issues": ["no manuals"]} for t in ("TK-1", "TK-2")])
+        self.o.activation_done(ck["activation_id"], "packs done")
+        acts = {a["prompt"].split("(agent id \"")[1].split('"')[0]: a for a in self.o.next_work()["activations"]}
+        h1 = acts[self.asha["id"]]["activation_id"]
+        with self.assertRaises(Conflict):
+            self.o.tool_record_web_source(h1, "TK-2", "https://faa.gov/a", "FAA")  # another department's task
+        with self.assertRaises(Conflict):
+            self.o.tool_record_web_source(h1, "WR-1", "https://faa.gov/a", "FAA")  # only the Chief uses the WR id
+        self.o.tool_record_web_source(h1, "TK-1", "https://faa.gov/a", "FAA AC 120-71")
+        [src] = self.s.list_web_sources("WR-1")
+        self.assertEqual((src["task_id"], src["agent_name"]), ("TK-1", "Asha Verma"))
+
+    def test_owner_images_reach_every_prompt(self):
+        from backend.fsa.mcp_server import Company
+        png = os.path.join(self.tmp.name, "bird strike photo.png")
+        with open(png, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\nfake")
+        txt = os.path.join(self.tmp.name, "notes.txt")
+        open(txt, "w").write("x")
+        co = Company(kb_root=os.path.join(self.tmp.name, "kb2"), db_path=os.path.join(self.tmp.name, "co.db"))
+        co.office.store.create_department("Engine Maintenance", "Asha Verma")
+        for bad in ([txt], [png, os.path.join(self.tmp.name, "missing.png")]):
+            with self.assertRaises(Invalid):
+                co.submit_work("Is photo ko dekho", images=bad)
+        self.assertEqual(co.office.store.list_work_requests(), [])  # nothing created, nothing copied
+        self.assertFalse(os.path.exists(os.path.join(co.kb.root, "_inputs")))
+        wr = co.submit_work("Is photo ko dekho", images=[png])["work_request"]
+        [copy] = os.listdir(os.path.join(co.kb.root, "_inputs"))
+        self.assertTrue(copy.endswith("-bird-strike-photo.png"))
+        path = os.path.join(co.kb.root, "_inputs", copy)
+        self.assertIn(path, wr["text"])
+        [c] = co.office.next_work()["activations"]
+        self.assertIn(path, c["prompt"])
+        self.assertIn("Read tool", c["prompt"])
+        co.owner_instruction("Yeh bhi dekho", images=[png])  # same picture: same copy, no duplicate
+        self.assertEqual(len(os.listdir(os.path.join(co.kb.root, "_inputs"))), 1)
+        co.office.store.close()

@@ -54,6 +54,9 @@ CREATE TABLE IF NOT EXISTS source_packs(
 CREATE TABLE IF NOT EXISTS reads(
   activation TEXT NOT NULL, file TEXT NOT NULL, line INTEGER NOT NULL, ts TEXT NOT NULL,
   PRIMARY KEY(activation, file, line));
+CREATE TABLE IF NOT EXISTS web_sources(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, work_request_id TEXT, task_id TEXT, agent_id TEXT, url TEXT NOT NULL,
+  title TEXT NOT NULL, used_for TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, UNIQUE(work_request_id, url));
 CREATE INDEX IF NOT EXISTS ix_pack_wr ON source_packs(work_request_id);
 CREATE INDEX IF NOT EXISTS ix_msg_task ON messages(task_id);
 CREATE INDEX IF NOT EXISTS ix_msg_recipient ON messages(recipient);

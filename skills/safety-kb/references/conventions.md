@@ -9,6 +9,7 @@
 - Revision unknown: `[Audit Handbook (revision unspecified) §4.1]` and say it needs confirming.
 - A superseded revision must be marked: `[SMS Manual Rev 04 (SUPERSEDED) §3.2, p.12]`.
 - A fact from the user's data file (CSV, report, spreadsheet): `[fdm_export_2026-09.csv, rows 2-4410]`.
+- A web page, used only when the KB does not cover the point: `[Web: ICAO Doc 9859 overview, https://www.icao.int/...]`, and listed under *Web sources (not from your manuals)*.
 - A claim with no source is either labelled as general knowledge or left out.
 
 ## Response contract (what a department agent hands back)

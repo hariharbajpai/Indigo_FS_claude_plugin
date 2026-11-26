@@ -27,9 +27,10 @@ INSTRUCTIONS = (
     "activation exactly as given (passing its model when it has one), and call "
     "activation_done with each agent's final report. The agent tools (get_briefing, send_message, submit_brief, "
     "report_to_owner, update_task, hire_agent, assign_task, search_manuals, read_section, save_output, build_file, "
-    "submit_source_pack, related_departments) "
-    "belong to the subagents and need their activation id. Files the team builds (PPT, Word, Excel) are listed with "
-    "their paths in the Chief's report.")
+    "submit_source_pack, related_departments, record_web_source) "
+    "belong to the subagents and need their activation id. Files the team builds (PPT, Word, Excel) and any web "
+    "sources used where the manuals fell short are listed in the Chief's report. Pass images the Owner attached to "
+    "submit_work or owner_instruction as `images` (absolute paths).")
 
 S = {"type": "string"}
 ACT = {"type": "string", "description": "Your activation id (from your prompt)"}
@@ -60,6 +61,10 @@ PACK = obj({"task_id": S, "coverage": {"type": "string", "enum": ["full", "parti
                                       "revision, parts of the task the manuals do not cover, no documents"},
             "sources": {"type": "array", "items": PACK_SOURCE}}, ["task_id"])
 
+IMAGES = {"type": "array", "items": S,
+          "description": "Absolute paths of images the Owner attached (png, jpg, gif, webp). They are copied into the "
+                         "knowledge base and every agent opens them with Read."}
+
 TOOLS = [
     # ---- Owner / office manager ----
     ("status", "Show Flight Safety Command: departments and Vertical Heads, hired agents, work requests and "
@@ -80,11 +85,12 @@ TOOLS = [
                "department. target = current name, a unique part of it, an agent id (ag-2), 'chief', or a "
                "department id. Display name only; ids, tasks and history stay.",
      obj({"target": S, "new_name": S}, ["target", "new_name"])),
-    ("submit_work", "Owner: give the Chief of Flight Safety a work request (English or Hinglish).",
-     obj({"text": S}, ["text"])),
+    ("submit_work", "Owner: give the Chief of Flight Safety a work request (English or Hinglish), with any images "
+                    "the Owner attached.",
+     obj({"text": S, "images": IMAGES}, ["text"])),
     ("owner_instruction", "Owner: send an instruction mid-way, to the Chief (target 'chief') or a department "
-                          "(target = department id). The Chief re-plans.",
-     obj({"text": S, "target": S, "work_request_id": S}, ["text"])),
+                          "(target = department id), with any images the Owner attached. The Chief re-plans.",
+     obj({"text": S, "target": S, "work_request_id": S, "images": IMAGES}, ["text"])),
     ("models", "Owner: which Claude each kind of agent uses (Chief, File Checker, Vertical Heads, specialists), the "
                "model of this Claude Code session as last reported, the presets and an upgrade hint.", obj({})),
     ("set_models", "Owner: choose the Claude model per kind of agent, or a whole preset. roles = {chief|checker|head|"
@@ -158,6 +164,12 @@ TOOLS = [
                             "triggered: returns only the matching memory notes, board items and manual sections.",
      obj({"activation": ACT, "text": {"type": "string", "description": "The words to look up"},
           "top": {"type": "integer", "description": "Most departments, 1-5 (default 3)"}}, ["activation", "text"])),
+    ("record_web_source", "Chief, Vertical Head or specialist: record a web page you used because the manuals did "
+                          "not cover something (task_id = your task; the Chief: the work request id). The Owner's "
+                          "report lists every web source, apart from the manuals.",
+     obj({"activation": ACT, "task_id": S, "url": {"type": "string", "description": "Full http(s) address"},
+          "title": S, "used_for": {"type": "string", "description": "What you used it for, in a few words"}},
+         ["activation", "task_id", "url", "title"])),
     ("save_output", "Agent: save a report or other longer result as markdown for a task (or, for the Chief, a work "
                     "request id). Returns the file path to put in your task note.",
      obj({"activation": ACT, "task_id": S, "title": S, "content": {"type": "string", "description": "Markdown"}},
@@ -241,12 +253,20 @@ class Company:
         return dict(r, message=f"Renamed {r['old']} to {r['new']}. The dashboard, chat feed and agents use the "
                                "new name from now on.")
 
-    def submit_work(self, text):
-        wr = self.office.wf.submit_work_request(text)
+    def _with_images(self, text, images):
+        """The images' paths go into the Owner's text, so whoever reads the request or instruction sees them."""
+        if not images:
+            return text
+        paths = self.kb.save_images(images)
+        return ((text or "").rstrip() + "\n\nImages from the Owner (open each with the Read tool):\n"
+                + "\n".join(f"- {p}" for p in paths))
+
+    def submit_work(self, text, images=None):
+        wr = self.office.wf.submit_work_request(self._with_images(text, images))
         return {"work_request": wr, "next": "Run the work loop (next_work) so the Chief writes the brief."}
 
-    def owner_instruction(self, text, target="chief", work_request_id=None):
-        r = self.office.wf.send_instruction(target or "chief", text, work_request_id)
+    def owner_instruction(self, text, target="chief", work_request_id=None, images=None):
+        r = self.office.wf.send_instruction(target or "chief", self._with_images(text, images), work_request_id)
         return {"delivered_to": r["message"]["recipient_name"], "work_request_id": r["message"]["work_request_id"],
                 "next": "Run the work loop (next_work) so the team acts on it."}
 
@@ -309,6 +329,9 @@ class Company:
 
     def save_output(self, activation, task_id, title, content):
         return self.office.tool_save_output(activation, task_id, title, content)
+
+    def record_web_source(self, activation, task_id, url, title, used_for=""):
+        return self.office.tool_record_web_source(activation, task_id, url, title, used_for)
 
     def call(self, name, args):
         if name not in {t[0] for t in TOOLS}:

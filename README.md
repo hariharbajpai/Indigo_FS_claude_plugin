@@ -184,7 +184,7 @@ KB location: `--kb DIR`, else `$SAFETY_KB_DIR`, else `./safety-kb`.
 
 ## Confidentiality
 
-Manuals, FDM data and reports are confidential. `.gitignore` excludes `safety-kb/`, PDFs, Word, Excel and CSV files so they are not pushed by accident. Before you ingest company documents into any AI tool, check your organisation's data policy with IT/Compliance. FDM outputs are de-identified by default.
+Manuals, FDM data and reports are confidential. `.gitignore` excludes `safety-kb/`, PDFs, Word, Excel and CSV files so they are not pushed by accident. Before you ingest company documents into any AI tool, check your organisation's data policy with IT/Compliance. Web search sends the agents' query words to a search engine; they are told to use only general, public words. FDM outputs are de-identified by default.
 
 ## Known limits
 
@@ -197,7 +197,7 @@ Manuals, FDM data and reports are confidential. `.gitignore` excludes `safety-kb
 - **Memory is only as good as what gets recorded.** Agents are told to record sparingly and with sources; review it now and then.
 - The department skills are frameworks. They do not contain your regulations or procedures, only how to work with them. Quality depends on the documents you ingest.
 
-## Flight Safety Command (v0.11.0): a Chief, a File Checker, Vertical Heads and a live dashboard, inside Claude Code
+## Flight Safety Command (v0.12.0): a Chief, a File Checker, Vertical Heads and a live dashboard, inside Claude Code
 
 Flight Safety Command runs a small flight-safety organisation as **subagents in your Claude Code session** (desktop app, IDE or terminal), on your own login. No API key, no terminal, nothing to install beyond the plugin.
 
@@ -255,6 +255,10 @@ Ask for a file in plain words ("Safety Review Board ke liye PPT bana do", "findi
 4. The report is refused until every requested file exists (or the Chief says why it cannot be made). Files land in `safety-kb/_outputs/<WR>/`; the report, `/flight-safety-agents:status` and the dashboard show the full path, and the dashboard has a Download link.
 
 Files are written with the Python standard library (Office Open XML), so nothing extra is installed. They open in PowerPoint, Word, Excel, Keynote, Pages, Numbers, Google and LibreOffice.
+
+### Images and web search
+- **Images.** Drag an image into the chat (or give its path) with `/flight-safety-agents:work` or `:tell`: a photo of damage, a screenshot of an FDM chart, a scanned page. It is copied into `safety-kb/_inputs/` (never searched as a manual) and its path goes into the request, so the Chief, the File Checker and the departments each open it with `Read`. A pasted image with no file path is described in words by the session instead. PNG, JPG, GIF and WebP, up to 20 MB.
+- **Web search when the manuals fall short.** The manuals always come first. When they do not cover part of a request, the Chief or a department says so, searches the web (official sources first: ICAO, EASA, FAA, DGCA, manufacturers), cites each page as `[Web: title, URL]` and records it with `record_web_source`. The Owner's report then ends with a *Web search was used* list: every page, what it was used for and who used it, so web material is never mistaken for your manuals. Queries use general, public words only (no names, flight numbers, registrations or internal figures). The Audit, SMS and FDM skills follow the same rule.
 
 ### Renaming
 The Chief starts as **Dhruv Rebbapragada**, and every name is the Owner's to change: the Chief, any Vertical Head, any hired specialist, and department display names. Use `/flight-safety-agents:rename <who> -> <new name>` or the Rename buttons in the Org Chart. Only the name changes: ids, tasks, history and the department's knowledge-base folder stay. The renamed agent gets a note, the Chat Feed logs it, and every prompt, report and dashboard view uses the new name from then on. Two active agents (or departments) cannot share a name.

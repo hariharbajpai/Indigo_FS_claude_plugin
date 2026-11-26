@@ -64,7 +64,7 @@ class ProtocolTests(unittest.TestCase):
         self.m.send({"jsonrpc": "2.0", "method": "notifications/initialized"})  # no reply expected
         self.assertEqual(self.m.rpc("ping")["result"], {})
         tools = self.m.rpc("tools/list")["result"]["tools"]
-        self.assertEqual(len(tools), 26)
+        self.assertEqual(len(tools), 27)
         names = {t["name"] for t in tools}
         self.assertTrue({"submit_source_pack", "related_departments", "models", "set_models", "links"} <= names)
         for t in tools:

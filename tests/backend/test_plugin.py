@@ -11,7 +11,7 @@ from backend.fsa.loop import AGENT_TYPES
 from backend.fsa.mcp_server import TOOLS
 
 PREFIX = "mcp__plugin_flight-safety-agents_fsc__"
-BUILTIN = {"Agent", "Read", "Grep", "Glob", "Bash", "Write", "Edit"}
+BUILTIN = {"Agent", "Read", "Grep", "Glob", "Bash", "Write", "Edit", "WebSearch", "WebFetch"}
 
 
 def frontmatter(path):

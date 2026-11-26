@@ -536,6 +536,21 @@ class Store:
             args.append(work_request_id)
         return [self._file(f) for f in self.db.q(sql + " ORDER BY id", args)]
 
+    # ---------- web sources (pages an agent used because the manuals did not cover something) ----------
+    def add_web_source(self, url, title, used_for, work_request_id, task_id=None, agent_id=None):
+        with self.db.tx() as c:
+            c.execute("INSERT INTO web_sources(work_request_id,task_id,agent_id,url,title,used_for,created_at)"
+                      " VALUES(?,?,?,?,?,?,?) ON CONFLICT(work_request_id,url) DO NOTHING",
+                      (work_request_id, task_id, agent_id, url, title, used_for, now()))
+            self.add_event("web_source.added", {"work_request_id": work_request_id, "task_id": task_id, "url": url})
+        return self.db.one("SELECT * FROM web_sources WHERE work_request_id=? AND url=?", (work_request_id, url))
+
+    def list_web_sources(self, work_request_id):
+        rows = self.db.q("SELECT * FROM web_sources WHERE work_request_id=? ORDER BY id", (work_request_id,))
+        for r in rows:
+            r["agent_name"] = self._name(r["agent_id"]) if r["agent_id"] else None
+        return rows
+
     # ---------- source packs (what the File Checker read once for a task) ----------
     def save_source_pack(self, task_id, agent_id, summary, coverage, issues, sources):
         t = self.get_task(task_id)

@@ -48,7 +48,7 @@ Pick the pattern that fits for round 1:
 ```
 Task: <the user's request, in their words, plus only the part relevant to this department>
 Knowledge base: <absolute path to safety-kb>
-Files to use: <paths of any data/report files the user provided>
+Files to use: <paths of any data/report files or images the user provided (images: open with Read)>
 Other departments involved: <names>, so you can address requests to them on the board
 Return: the department response contract (Position / Evidence with citations / Gaps / Needs from other departments / Confidence / Memory). Under ~400 words unless I ask for more.
 Constraints: de-identify people; cite or label general knowledge; board and memory rules from the safety-kb skill apply
@@ -84,6 +84,7 @@ Show each department's **final** answer in the chat under clear headings (short 
 **Conflicts:** "SMS Manual Rev 05 §4.1 says X; Audit Handbook Rev 3 §2.2 says Y." Both cited. You do not pick a winner; say who can resolve it.
 **Gaps:** documents missing, data missing, decisions that need a human.
 **Open items:** board requests still unanswered, and anything addressed `--to user`.
+**Web sources (not from your manuals):** every `[Web: ...]` page a department used because the KB did not cover the point, with what it was used for. Omit the line when none.
 **Coordination:** who asked whom, in how many rounds (one line, for traceability).
 **Actions:** action → owning department/role → suggested timing.
 ```

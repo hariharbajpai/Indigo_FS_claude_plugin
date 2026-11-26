@@ -10,6 +10,7 @@ KB root and kb.py path: see paths.py (default ./safety-kb in the project, git-ig
 Results keep the API vocabulary: new | duplicate | new_version.
 """
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -24,7 +25,9 @@ DEFAULT_READ_CHARS = 16000   # a whole file read: a few thousand tokens at most
 DEFAULT_WINDOW_CHARS = 4000  # a read around a line from search_manuals: about a thousand tokens
 MAX_READ_CHARS = 40000
 PACK_CHARS = 1600            # what the File Checker stores per section of a source pack
-CACHE_FILES = 64             # chunk files kept in memory, so a file is read from disk once while it is unchanged
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}  # what Claude's Read tool shows as an image
+MAX_IMAGE_BYTES = 20 * 2**20
+CACHE_FILES = 64            # chunk files kept in memory, so a file is read from disk once while it is unchanged
 _PAGE_LINE = re.compile(r"^<!-- page (\d+) -->$")
 _HEAD_LINE = re.compile(r"^#{1,6}\s+(.+?)\s*$")
 
@@ -325,6 +328,34 @@ class KbBridge:
         with open(path, "w", encoding="utf-8") as f:
             f.write(content.rstrip() + "\n")
         return path
+
+    def save_images(self, files):
+        """Copy the Owner's images into _inputs/ (not searched) so every agent can open them with Read. All are
+        checked before any is copied. Returns the absolute paths of the copies."""
+        checked = []
+        for f in files or []:
+            src = os.path.realpath(os.path.expanduser(str(f)))
+            ext = os.path.splitext(src)[1].lower()
+            if ext not in IMAGE_EXTS:
+                raise Invalid(f"{f} is not an image (use {', '.join(sorted(IMAGE_EXTS))})")
+            if not os.path.isfile(src):
+                raise Invalid(f"No such image: {f}")
+            if os.path.getsize(src) > MAX_IMAGE_BYTES:
+                raise Invalid(f"{f} is larger than {MAX_IMAGE_BYTES // 2**20} MB")
+            checked.append((src, ext))
+        d = os.path.join(self.root, "_inputs")
+        os.makedirs(d, exist_ok=True)
+        out = []
+        for src, ext in checked:
+            with open(src, "rb") as fh:
+                data = fh.read()
+            stem = re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.splitext(os.path.basename(src))[0]).strip("-.")[:60]
+            path = os.path.join(d, f"{hashlib.sha1(data).hexdigest()[:10]}-{stem or 'image'}{ext}")
+            if not os.path.isfile(path):
+                with open(path, "wb") as fh:
+                    fh.write(data)
+            out.append(path)
+        return out
 
     # ---- keyword links between departments (kb.py links) ----
     def links_find(self, text, dept=None, learn=False, top=3):

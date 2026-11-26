@@ -210,6 +210,14 @@ class Workflow:
         if files:
             body += "\n\nFiles:\n" + "\n".join(f"- {f['title']} ({FORMAT_NAMES.get(f['format'], f['format'])}): "
                                                f"{f['path']}" for f in files)
+        web = self.store.list_web_sources(wid)
+        if web:  # listed for the Owner whatever the report says, so web material is never mistaken for a manual
+            body += ("\n\nWeb search was used where your manuals did not cover the request. These sources are not "
+                     "your manuals; verify before relying on them:")
+            for s in web:
+                who = ", ".join(x for x in (s["agent_name"], s["task_id"]) if x) or "an agent"
+                used = f"used for: {s['used_for']}; " if s["used_for"] else ""
+                body += f"\n- {s['title']}: {s['url']} ({used}by {who})"
         if missing:
             body += f"\n\nNot delivered: {missing_reason.strip()}"
         m = self.store.add_message(author, "owner", body, kind="report", work_request_id=wid)
