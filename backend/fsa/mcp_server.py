@@ -41,7 +41,11 @@ def obj(props, required=()):
 
 
 TASK_ITEM = obj({"title": S, "dept": {"type": "string", "description": "Department id"},
-                 "description": S, "acceptance": {"type": "string", "description": "Acceptance criteria"}},
+                 "description": S, "acceptance": {"type": "string", "description": "Acceptance criteria"},
+                 "needs": {"type": "array", "items": S,
+                           "description": "Tasks whose result this one builds on; it starts with their results once "
+                                          "they are done. '1' = the first task in this list (earlier tasks only), or "
+                                          "an older task id (TK-3)"}},
                 ["title", "dept"])
 
 CONTENT_HELP = (
@@ -143,9 +147,10 @@ TOOLS = [
     ("assign_task", "Vertical Head only: assign one of your department's tasks to an agent in your department.",
      obj({"activation": ACT, "task_id": S, "agent_id": S}, ["activation", "task_id", "agent_id"])),
     ("search_manuals", "Agent: search the department manuals. Returns sections with department, document, revision, "
-                       "section, page, file and a snippet. Defaults to your own department (the Chief: all).",
+                       "section, page, file and a snippet. Defaults to your own department (the Chief: all). "
+                       "`not_found` = the manuals are not about these words; `elsewhere` = another department's are.",
      obj({"activation": ACT, "query": S, "dept": {"type": "string", "description": "Department id (optional)"},
-          "top": {"type": "integer", "description": "Max results, 1-20 (default 8)"}}, ["activation", "query"])),
+          "top": {"type": "integer", "description": "Max results, 1-20 (default 5)"}}, ["activation", "query"])),
     ("read_section", "Agent: read part of a manual or saved output file (a `file` from search_manuals or a path "
                      "from save_output). Pass the result's `line` to read just that part (about 4,000 characters "
                      "from that line on). Without `line` you get the first 16,000 characters. When `truncated` is "
@@ -315,7 +320,7 @@ class Company:
     def assign_task(self, activation, task_id, agent_id):
         return self.office.tool_assign(activation, task_id, agent_id)
 
-    def search_manuals(self, activation, query, dept=None, top=8):
+    def search_manuals(self, activation, query, dept=None, top=5):
         return self.office.tool_search(activation, query, dept or None, top)
 
     def read_section(self, activation, file, line=None, chars=None, again=False):
@@ -377,7 +382,7 @@ class Server:
     def call_tool(self, name, args):
         try:
             data = self.company.call(name, args)
-            return {"content": [{"type": "text", "text": json.dumps(data, indent=1, default=str)}], "isError": False}
+            return {"content": [{"type": "text", "text": json.dumps(data, separators=(",", ":"), ensure_ascii=False, default=str)}], "isError": False}
         except KeyError:
             return {"content": [{"type": "text", "text": f"Unknown tool {name}"}], "isError": True}
         except TypeError as e:  # wrong or missing arguments

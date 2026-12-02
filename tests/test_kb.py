@@ -333,6 +333,17 @@ class IndexTests(unittest.TestCase):
             self.assertEqual(key(fast[0]), key(slow[0]), q)
             self.assertEqual({key(h) for h in fast[:3]}, {key(h) for h in slow[:3]}, q)
 
+    def test_weak_results_are_marked_and_a_section_comes_once(self):
+        for env in (None, NO_INDEX):  # the index and the scan agree
+            hits = self.search("risk index intolerable Accountable Manager kya hai", env=env)  # Hinglish filler ignored
+            self.assertFalse(hits[0]["weak"])
+            keys = [(h["file"], h["section"]) for h in hits]
+            self.assertEqual(len(keys), len(set(keys)))
+            hits = self.search("volcanic ash quokka safety", env=env)  # one common word of four
+            self.assertTrue(hits and all(h["weak"] for h in hits))
+        self.assertIn("WEAK:", kb(self.tmp, "search", "volcanic ash quokka safety").stdout)
+        self.assertNotIn("WEAK:", kb(self.tmp, "search", "risk index intolerable").stdout)
+
     def test_scan_fallback_creates_no_index(self):
         shutil.rmtree(self.root / "_index")
         self.assertTrue(self.search("risk matrix", env=NO_INDEX))

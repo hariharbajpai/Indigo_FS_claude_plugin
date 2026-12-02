@@ -165,6 +165,7 @@ class NudgeTests(KbBase):
         self.assertEqual(self.s.get_source_pack("TK-1")["coverage"], "none")
         for a in nw["activations"]:
             self.assertIn("did not deliver a source pack", a["prompt"])
+            self.assertNotIn("go straight to Web search", a["prompt"])  # nobody looked: the manuals may well cover it
         fin = self.o.next_work()
         self.assertTrue(any("did not deliver source packs" in m for m in fin.get("ownerMessages", [])) or
                         any("did not deliver source packs" in m["body"] for m in self.s.list_messages()))

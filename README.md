@@ -191,13 +191,13 @@ Manuals, FDM data and reports are confidential. `.gitignore` excludes `safety-kb
 - **Scanned PDFs** have no text layer. The tool stops and asks you to OCR first (`ocrmypdf in.pdf out.pdf`).
 - **Page numbers** are PDF page indexes, which can differ from the printed page labels.
 - **Heading detection** for PDFs is heuristic (Chapter/Part/numbered headings). The ingest report shows how many headings were found; if few, check the chunk files or use `--layout`.
-- **Search is keyword-based** (BM25), not semantic. It works well on manuals because they use consistent terms; agents try several phrasings. For very large libraries, front it with a proper vector index or a document connector.
+- **Search is keyword-based** (BM25), not semantic. It works well on manuals because they use consistent terms; agents try several phrasings. Size is not the limit (5,200 files search in about 0.15 seconds); wording is: a question in words the manuals never use comes back `not_found`.
 - Legacy `.doc` is not read; save as `.docx`.
 - **Coordination is asynchronous.** A department sees another's answer in the next round, not mid-run. Claude Code's experimental agent-teams mode could allow live messaging; this plugin does not depend on it.
 - **Memory is only as good as what gets recorded.** Agents are told to record sparingly and with sources; review it now and then.
 - The department skills are frameworks. They do not contain your regulations or procedures, only how to work with them. Quality depends on the documents you ingest.
 
-## Flight Safety Command (v0.12.0): a Chief, a File Checker, Vertical Heads and a live dashboard, inside Claude Code
+## Flight Safety Command (v0.13.0): a Chief, a File Checker, Vertical Heads and a live dashboard, inside Claude Code
 
 Flight Safety Command runs a small flight-safety organisation as **subagents in your Claude Code session** (desktop app, IDE or terminal), on your own login. No API key, no terminal, nothing to install beyond the plugin.
 
@@ -209,6 +209,7 @@ Owner (you) ──work / instructions──▶ Dhruv Rebbapragada, Chief of Flig
                                          │ hands each department a source pack (exact document, revision, section, page)
                        ┌─────────────────┼─────────────────┐
                  Vertical Head      Vertical Head     Vertical Head      (one per department: its PDFs + Head name)
+                       │◀── results flow along `needs`, Heads ask each other ──▶│
                        │ does the task, or hires specialists (max 5 active agents per department)
                    specialists ──▶ results saved as markdown, task marked done ──▶ Chief reports to the Owner
 ```
@@ -228,11 +229,25 @@ Owner (you) ──work / instructions──▶ Dhruv Rebbapragada, Chief of Flig
 | `/flight-safety-agents:update` | Updates the plugin to the latest version from GitHub. Run `/reload-plugins` or start a new session afterwards. |
 
 ### How a request flows
-1. You send work. The **Chief** (`agents/chief-of-flight-safety.md`) first decides if it is small or big. A **small** request (a question or lookup one department's manuals answer, no file, no assessment) he answers himself from the manuals, with sources, in one agent run: no brief, no File Checker, no department run. A **big** request gets a **brief**: he searches what each department's manuals cover and writes summary, goals and tasks, each owned by one department. If no department fits, he asks which one to add and creates no tasks.
+1. You send work. The **Chief** (`agents/chief-of-flight-safety.md`) first decides if it is small or big. A **small** request (a question, lookup, summary or short file that one department's manuals answer, no assessment, finding, CAP or data) he does himself, with sources, in **one agent run**: no brief, no File Checker, no department run. The manuals' best sections for your words are already in his prompt (*Quick look*), so most need no search, only a read of the right lines. Only a **big** request calls other agents. It gets a **brief**: he searches what each department's manuals cover and writes summary, goals and tasks, each owned by one department. If no department fits, he asks which one to add and creates no tasks.
 2. The **File Checker** (`agents/file-checker.md`) takes every new task **before its department starts**. It searches the manuals (the task's department, `shared`, and any other department the task's words point at), picks the 3 to 5 sections that answer the task (at most 6) and checks them: current revision, sections that disagree, parts the manuals do not cover. The system itself reads each section **once** and stores it in the task's **source pack** with its exact document, revision, section and page (a copy is saved under `_outputs/<WR>/<task>-source-pack.md`). Only then does the department start. If the File Checker delivers nothing it is asked again, and after two tries the departments start without a pack (flagged), so work never stalls.
 3. Each **Vertical Head** (`agents/vertical-head.md`) gets its tasks together with the source pack in its prompt. It starts from the pack, searches only for what the pack lacks, or **hires** a specialist (`agents/dept-specialist.md`) for a task. Every hire, and every refusal at the cap, is logged.
 4. Agents work only from the uploaded manuals, cite document, section and page, save results with `save_output` (`safety-kb/_outputs/<WR>/<task>.md`) and move tasks through `todo → in_progress → done` (or `blocked`), always with a note.
-5. When the last task is done the Chief reads the notes and outputs (the File Checker's documentation issues are in his review message), builds any file you asked for, and sends you a **completion report** that lists every file with its full path.
+5. When the last task is done the Chief reads the notes (and an output only when a note is not enough; the File Checker's documentation issues are in his review message), compares the departments' results, builds any file you asked for, and sends you **one merged answer**: the result, where departments agree or conflict, gaps, actions, and every file with its full path.
+
+### The task network
+A big request runs like a small network: the Chief at the input, departments in layers, the Chief again at the output.
+
+```
+            ┌─▶ FDM: rates ────────┐
+Chief ──────┤                      ├─▶ SMS: risk (needs both) ─▶ Audit: check (needs SMS) ─▶ Chief: one answer
+            └─▶ Engine: findings ──┘
+```
+
+- **Forward.** The Chief gives a task `needs` when it builds on another. Tasks without `needs` start together; a task with `needs` starts when those are done, with their results (up to 1,200 characters each) in its prompt. `needs` can only point at earlier tasks, so tasks never wait for each other in a circle. A task the Chief stops no longer holds up the next one, which is told the input is missing.
+- **Sideways.** A Head asks another Head directly and is woken with the answer. Two departments may exchange at most 6 messages per request, because each one costs an agent run. If an answer never comes, the asker is woken once to finish without it.
+- **Learning.** The links between departments get stronger with use (next sections): every task and every question teaches the map which department owns which words.
+- **Back.** If two results conflict and the manuals can settle it, the Chief adds one follow-up task that needs both, once.
 
 ### Read once, not again and again
 - **Source packs** hold the sections a task needs, already read. The prompt of a Head or specialist contains them, so there is nothing to look up first.
@@ -258,7 +273,7 @@ Files are written with the Python standard library (Office Open XML), so nothing
 
 ### Images and web search
 - **Images.** Drag an image into the chat (or give its path) with `/flight-safety-agents:work` or `:tell`: a photo of damage, a screenshot of an FDM chart, a scanned page. It is copied into `safety-kb/_inputs/` (never searched as a manual) and its path goes into the request, so the Chief, the File Checker and the departments each open it with `Read`. A pasted image with no file path is described in words by the session instead. PNG, JPG, GIF and WebP, up to 20 MB.
-- **Web search when the manuals fall short.** The manuals always come first. When they do not cover part of a request, the Chief or a department says so, searches the web (official sources first: ICAO, EASA, FAA, DGCA, manufacturers), cites each page as `[Web: title, URL]` and records it with `record_web_source`. The Owner's report then ends with a *Web search was used* list: every page, what it was used for and who used it, so web material is never mistaken for your manuals. Queries use general, public words only (no names, flight numbers, registrations or internal figures). The Audit, SMS and FDM skills follow the same rule.
+- **Web search when the manuals fall short.** The manuals always come first. `search_manuals` says `not_found` when no section holds most of the searched words (and points to another department's manuals when theirs do), so an agent does not read sections that only look close. When the manuals do not cover part of a request, the Chief or a department says so, searches the web (official sources first: ICAO, EASA, FAA, DGCA, manufacturers), cites each page as `[Web: title, URL]` and records it with `record_web_source`. The Owner's report then ends with a *Web search was used* list: every page, what it was used for and who used it, so web material is never mistaken for your manuals. Queries use general, public words only (no names, flight numbers, registrations or internal figures). The Audit, SMS and FDM skills follow the same rule.
 
 ### Renaming
 The Chief starts as **Dhruv Rebbapragada**, and every name is the Owner's to change: the Chief, any Vertical Head, any hired specialist, and department display names. Use `/flight-safety-agents:rename <who> -> <new name>` or the Rename buttons in the Org Chart. Only the name changes: ids, tasks, history and the department's knowledge-base folder stay. The renamed agent gets a note, the Chat Feed logs it, and every prompt, report and dashboard view uses the new name from then on. Two active agents (or departments) cannot share a name.
@@ -269,7 +284,7 @@ A dark, gold-accented control room with a left sidebar (it becomes a top bar on 
 The dashboard server binds to 127.0.0.1 only, accepts only local Host headers and needs the token from the `/start` link for every API call.
 
 ### Where things live
-**Big knowledge bases stay cheap and fast.** Search uses a saved SQLite index (`safety-kb/_index/search.db`, kept up to date by ingest, retire and edits), so a search over thousands of pages takes milliseconds instead of rescanning every file. Agents read only what they need: `search_manuals` returns the `line` of each hit and `read_section` with that line returns about 4,000 characters from there (and `next_line` to carry on), instead of a whole section file.
+**Big knowledge bases stay cheap and fast.** Search uses a saved SQLite index (`safety-kb/_index/search.db`, kept up to date by ingest, retire and edits), so a search over thousands of pages takes milliseconds instead of rescanning every file. The markdown files are only the store: no agent loads them, so a bigger library does not mean bigger prompts. A search returns at most 5 sections (each section once, only those really about the words), and a prompt names at most 12 documents per department. Agents read only what they need: `search_manuals` returns the `line` of each hit and `read_section` with that line returns about 4,000 characters from there (and `next_line` to carry on), instead of a whole section file.
 
 Everything is in the project's `./safety-kb/` (git-ignored; set `SAFETY_KB_DIR` or `FSA_KB_ROOT` to move it): department manuals as markdown (`<department>/`), agent outputs and PPT/Word/Excel files (`_outputs/<WR>/`), and the team database and dashboard state (`_team/fsa.db`, `_team/dashboard.json`, `_team/dashboard.log`). The same knowledge base serves the Audit, SMS and FDM skills above.
 

@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS tasks(
   acceptance TEXT NOT NULL DEFAULT '', dept TEXT NOT NULL, agent_id TEXT,
   status TEXT NOT NULL DEFAULT 'todo'
     CHECK(status IN ('todo','in_progress','review','blocked','done')),
-  work_request_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  work_request_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, needs TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS task_notes(
   id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, author TEXT,
   status TEXT NOT NULL, note TEXT NOT NULL, ts TEXT NOT NULL);
@@ -95,6 +95,9 @@ class Database:
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(activations)")}
         if "model" not in cols:
             self.conn.execute("ALTER TABLE activations ADD COLUMN model TEXT")
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(tasks)")}
+        if "needs" not in cols:
+            self.conn.execute("ALTER TABLE tasks ADD COLUMN needs TEXT NOT NULL DEFAULT '[]'")
         self._allow_checker_kind()
 
     def _allow_checker_kind(self):

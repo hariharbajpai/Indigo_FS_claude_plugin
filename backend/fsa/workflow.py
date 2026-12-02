@@ -87,7 +87,8 @@ class Workflow:
     # ---------- agent mode: the Chief's own brief ----------
     def submit_brief(self, wid, summary, goals=None, tasks=None, change_note=None, block_task_ids=None,
                      question=None, author=CHIEF_ID, deliverables=None):
-        """The Chief publishes a brief (v1) or a re-plan (v2+). tasks: [{title, description, acceptance, dept}].
+        """The Chief publishes a brief (v1) or a re-plan (v2+). tasks: [{title, description, acceptance, dept, needs}];
+        needs = tasks whose result this one builds on: "1" (the first task of this brief) or the id of an older task.
         deliverables: [{format: pptx|docx|xlsx, title}] the Owner asked for (kept from the last brief if omitted).
         No tasks and a question = no department fits; the Owner is asked. Returns {brief, tasks, blocked}."""
         wr = self.store.get_work_request(wid)
@@ -98,6 +99,7 @@ class Workflow:
         goals = [str(g).strip() for g in (goals or []) if str(g).strip()]
         tasks = tasks or []
         by_id = {d["id"]: d for d in self._departments()}
+        existing = {t["id"]: t for t in self.store.list_tasks(work_request_id=wid)}
         cleaned = []
         for i, t in enumerate(tasks, 1):
             title, dept = str(t.get("title", "")).strip(), str(t.get("dept", "")).strip()
@@ -106,9 +108,13 @@ class Workflow:
             if dept not in by_id:
                 raise Invalid(f"Task {i} ({title}): unknown department '{dept}'. "
                               f"Use one of: {', '.join(by_id) or 'none yet'}")
+            needs = [str(n).strip() for n in (t.get("needs") or [])]
+            for n in needs:  # only earlier tasks, so the tasks can never wait for each other in a circle
+                if n not in existing and n not in {str(k) for k in range(1, i)}:
+                    raise Invalid(f"Task {i} ({title}): needs '{n}' must be the number of an earlier task in this "
+                                  f"brief, or the id of a task of {wid}")
             cleaned.append((title, dept, str(t.get("description", "")).strip(),
-                            str(t.get("acceptance", "")).strip()))
-        existing = {t["id"]: t for t in self.store.list_tasks(work_request_id=wid)}
+                            str(t.get("acceptance", "")).strip(), needs))
         for tid in block_task_ids or []:
             if tid not in existing:
                 raise Invalid(f"{tid} is not a task of {wid}")
@@ -123,7 +129,7 @@ class Workflow:
                 blocked.append(tid)
         prev = self.store.get_brief(wid)
         used = list(prev["departments"]) if prev else []
-        for _, dept, _, _ in cleaned:
+        for _, dept, *_ in cleaned:
             if dept not in used:
                 used.append(dept)
         brief = self.store.add_brief(wid, summary, goals, used,
@@ -131,13 +137,11 @@ class Workflow:
                                      question=question, change_note=change_note, deliverables=deliverables)
         created = []
         gate = self.agent_mode and self.store.checker_active()  # the File Checker prepares sources first
-        for title, dept, desc, acc in cleaned:
-            t = self.store.create_task(title, dept, desc, acc, wid)
-            if not gate:
-                self.store.add_message(author, by_id[dept]["head_id"],
-                                       f"Task {t['id']} for you: {title}. Acceptance: {acc or 'see description'}",
-                                       kind="assign", task_id=t["id"], dept=dept, work_request_id=wid)
+        for title, dept, desc, acc, needs in cleaned:
+            t = self.store.create_task(title, dept, desc, acc, wid,
+                                       [n if n in existing else created[int(n) - 1]["id"] for n in needs])
             created.append(t)
+            self.release_task(t["id"])
         if gate and created:
             self.store.add_message(author, CHECKER_ID,
                                    f"Brief v{brief['version']} of {wid} has {len(created)} new task"
@@ -149,8 +153,9 @@ class Workflow:
         if change_note:
             lines.append(f"Change: {change_note}")
         if created:
-            lines.append("Tasks: " + "; ".join(f"{t['id']} {t['title']} ({by_id[t['dept']]['name']})"
-                                               for t in created))
+            lines.append("Tasks: " + "; ".join(
+                f"{t['id']} {t['title']} ({by_id[t['dept']]['name']}"
+                + (f", after {', '.join(t['needs'])}" if t["needs"] else "") + ")" for t in created))
         if blocked:
             lines.append("Blocked: " + ", ".join(blocked))
         if deliverables:
@@ -166,17 +171,41 @@ class Workflow:
         self._refresh_request(wid)
         return {"brief": brief, "tasks": created, "blocked": blocked}
 
-    def release_task(self, tid, pack):
-        """The File Checker's pack is in: tell the department's Head (or the specialist already on it) to start."""
+    def unmet(self, t):
+        """The tasks `t` still waits for. One the Chief stopped counts as settled, so nothing waits forever; one its
+        own department blocked does not (the Chief was woken to sort it out)."""
+        out = []
+        for n in t["needs"]:
+            d = self.store.get_task(n)
+            stopped = d["status"] == "blocked" and d["notes"] and d["notes"][-1]["author"] == CHIEF_ID
+            if d["status"] != "done" and not stopped:
+                out.append(n)
+        return out
+
+    def release_task(self, tid):
+        """Tell the department's Head (or the specialist already on it) to start, once: when the File Checker's pack
+        is in and every task this one builds on is settled. None when it is not time yet or was done before."""
         t = self.store.get_task(tid)
-        if t["status"] not in ("todo", "in_progress"):
+        pack = self.store.get_source_pack(tid)
+        gate = self.agent_mode and self.store.checker_active()
+        if t["status"] not in ("todo", "in_progress") or (gate and not pack) or self.unmet(t):
             return None
+        body = f"Task {tid} for you: {t['title']}. Acceptance: {t['acceptance'] or 'see description'}."
+        if pack:
+            body += (f" The File Checker has read the manuals for it once: the source pack ({len(pack['sources'])} "
+                     f"section{'s' if len(pack['sources']) != 1 else ''}, coverage {pack['coverage']}) is in your "
+                     "briefing.")
+        if t["needs"]:
+            body += f" The results of {', '.join(t['needs'])} that it builds on are in your briefing too."
         to = t["agent_id"] or self.store.get_department(t["dept"])["head_id"]
-        return self.store.add_message(
-            CHIEF_ID, to, f"Task {tid} for you: {t['title']}. Acceptance: {t['acceptance'] or 'see description'}. "
-            f"The File Checker has read the manuals for it once: the source pack ({len(pack['sources'])} "
-            f"section{'s' if len(pack['sources']) != 1 else ''}, coverage {pack['coverage']}) is in your briefing.",
-            kind="assign", task_id=tid, dept=t["dept"], work_request_id=t["work_request_id"])
+        return self.store.add_message(CHIEF_ID, to, body, kind="assign", task_id=tid, dept=t["dept"],
+                                      work_request_id=t["work_request_id"], ref=f"assign:{tid}")
+
+    def release_ready(self):
+        """Start every task whose inputs have arrived since the last look."""
+        for t in self.store.list_tasks(status="todo"):
+            if t["needs"]:
+                self.release_task(t["id"])
 
     def _deliverables(self, items, wid):
         if items is None:
@@ -266,8 +295,9 @@ class Workflow:
                                   + ". Mention them in your report.")
                     self.store.add_message(
                         SYSTEM_ID, CHIEF_ID,
-                        f"All tasks of {wid} are done ({len(tasks)}). Read the task notes and outputs, "
-                        f"then send the Owner a completion report with report_to_owner.{extra}",
+                        f"All tasks of {wid} are done ({len(tasks)}). Read the task notes (open an output file only "
+                        f"when a note is not enough), compare the departments' results, then send the Owner a "
+                        f"completion report with report_to_owner.{extra}",
                         kind="review", work_request_id=wid)
                 else:
                     self._report(wid, tasks)

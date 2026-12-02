@@ -230,7 +230,7 @@ class KbBridge:
             self.run("retire", doc_id, "--dept", self.kb_dept(dept), "--reason", "department retired")
 
     # ---- search / read / outputs (agent tools) ----
-    def search(self, query, depts=None, top=8):
+    def search(self, query, depts=None, top=5):
         """kb.py search --json. [] when the KB is empty or nothing matches."""
         if not (query or "").strip():
             raise Invalid("Give some words to search for")
@@ -246,7 +246,7 @@ class KbBridge:
             rows = json.loads(r.stdout or "[]")
         except ValueError:
             return []
-        keep = ("score", "dept", "doc", "doc_id", "revision", "effective", "section", "page", "file", "line", "snippet")
+        keep = ("dept", "doc", "revision", "section", "page", "file", "line", "weak", "snippet")
         base, out = os.path.realpath(self.root), []
         for x in rows:
             row = {k: x.get(k) for k in keep}

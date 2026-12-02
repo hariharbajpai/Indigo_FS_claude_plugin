@@ -522,6 +522,10 @@ def status(a: argparse.Namespace) -> None:
 # --------------------------------------------------------------------------- search
 
 STOP = set("the a an of to in and or for is are be by on at as with from that this it its if shall must may will not no do does".split())
+# Question and Hinglish filler: never in a manual, so it must not count against a hit (queries only, not the index).
+QUERY_FILLER = set("""what which when where who how why tell please our we me ka ki ke ko kya hai hain kab kaha kahan kaise kitna kitne
+kitni kaun konsa kaunsa mein se aur ya bhi hota hoti hote karna karo kare karta batao bata bolo dekho chahiye liye hum humara
+humare hamara mujhe yeh ye wo woh jo""".split())
 
 
 def stem(w: str) -> str:
@@ -533,6 +537,16 @@ def stem(w: str) -> str:
 
 def tokens(s: str) -> list[str]:
     return [stem(w) for w in re.findall(r"[a-z0-9]+", s.lower()) if w not in STOP and len(w) > 1]
+
+
+def query_tokens(s: str) -> list[str]:
+    q = tokens(s)
+    return [t for t in q if t not in QUERY_FILLER] or q
+
+
+def is_weak(hit: int, words: int) -> bool:
+    """A hit that holds too few of the query's words to be about it: under half, or one word of several."""
+    return hit < min(words, max(2, (words + 1) // 2))
 
 
 def chunk_files(kb: Path):
@@ -744,7 +758,7 @@ def search_index(conn, kb: Path, q: list[str], a: argparse.Namespace):
         s = -bm * (0.5 + 0.5 * len(hit) / len(qset))
         if len(q) > 1 and phrase in text.lower():
             s *= 1.5
-        scored.append((s, {"path": kb / path, "line": l0, "page": page, "section": section, "text": text, "superseded": bool(sup),
+        scored.append((s, {"weak": is_weak(len(hit), len(qset)), "path": kb / path, "line": l0, "page": page, "section": section, "text": text, "superseded": bool(sup),
                            "meta": {"dept": mdept, "doc": doc, "doc_id": doc_id, "revision": rev, "effective": eff}}))
     scored.sort(key=lambda x: -x[0])
     return scored, True
@@ -779,6 +793,7 @@ def search_scan(kb: Path, q: list[str], a: argparse.Namespace):
         s *= 0.5 + 0.5 * len(hit) / len(qset)
         if len(q) > 1 and phrase in b["text"].lower():
             s *= 1.5
+        b["weak"] = is_weak(len(hit), len(qset))
         scored.append((s, b))
     scored.sort(key=lambda x: -x[0])
     return scored, True
@@ -786,7 +801,7 @@ def search_scan(kb: Path, q: list[str], a: argparse.Namespace):
 
 def search(a: argparse.Namespace) -> None:
     kb = kb_root(a.kb)
-    q = tokens(a.query)
+    q = query_tokens(a.query)
     if not q:
         die("query has no searchable words.")
     found = None
@@ -804,8 +819,13 @@ def search(a: argparse.Namespace) -> None:
     scored, searched = found
     if not searched:
         die(f"nothing to search in {kb} (check --dept / --doc, or ingest a manual first).")
-    results = []
-    for s, b in scored[: a.top]:
+    results, seen = [], set()
+    for s, b in scored:
+        if len(results) >= a.top:
+            break
+        if (b["path"], b["section"]) in seen:  # a section once: reading from its best line shows the rest of it
+            continue
+        seen.add((b["path"], b["section"]))
         flat = re.sub(r"\s+", " ", b["text"])
         pos = min((flat.lower().find(w) for w in re.findall(r"[a-z0-9]+", a.query.lower()) if flat.lower().find(w) >= 0), default=0)
         snippet = flat[max(0, pos - 100): max(0, pos - 100) + 420]
@@ -813,13 +833,17 @@ def search(a: argparse.Namespace) -> None:
         results.append({"score": round(s, 2), "dept": m.get("dept"), "doc": m.get("doc"), "doc_id": m.get("doc_id"),
                         "revision": m.get("revision"), "effective": m.get("effective"), "section": b["section"],
                         "page": b["page"], "file": str(b["path"]), "line": b["line"],
-                        "superseded": b["superseded"], "snippet": snippet})
+                        "superseded": b["superseded"], "weak": b["weak"], "snippet": snippet})
     if a.json:
         print(json.dumps(results, indent=2, ensure_ascii=False))
         return
     if not results:
         print("No matches. Try different words, drop --dept, or say plainly that the KB does not cover this.")
         return
+    if all(r["weak"] for r in results):
+        print("WEAK: no section holds most of these words. Try once more with two to four words the manual would use "
+              "(and without --dept); if it is still weak, the KB does not cover this: say so and use web search.\n")
+        results = results[:2]
     for i, r in enumerate(results, 1):
         page = f"p.{r['page']}" if r["page"] else "p.n/a"
         flag = "  [SUPERSEDED REVISION]" if r["superseded"] else ""
@@ -1753,7 +1777,7 @@ def main() -> None:
     p.add_argument("query")
     p.add_argument("--dept", action="append", help="limit to a department (repeatable)")
     p.add_argument("--doc", help="limit to a doc id (substring)")
-    p.add_argument("--top", type=int, default=8)
+    p.add_argument("--top", type=int, default=5)
     p.add_argument("--include-superseded", action="store_true")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=search)

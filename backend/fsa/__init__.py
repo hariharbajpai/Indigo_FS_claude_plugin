@@ -1,5 +1,5 @@
-"""Flight Safety Command backend (v0.12.0). Standard library only."""
-VERSION = "0.12.0"
+"""Flight Safety Command backend (v0.13.0). Standard library only."""
+VERSION = "0.13.0"
 PLUGIN = "flight-safety-agents"
 CHIEF_ID = "chief"
 CHIEF_NAME = "Dhruv Rebbapragada"

@@ -125,6 +125,18 @@ class Store:
     def count_task_messages(self, task_id):
         return self.db.one("SELECT COUNT(*) n FROM messages WHERE task_id=?", (task_id,))["n"]
 
+    def count_peer_messages(self, work_request_id, dept_a, dept_b):
+        """Chat messages between two departments, either way, for one work request."""
+        return self.db.one("SELECT COUNT(*) n FROM messages m JOIN agents a ON a.id=m.sender JOIN agents b ON "
+                           "b.id=m.recipient WHERE m.kind='chat' AND m.work_request_id IS ? AND "
+                           "((a.dept=? AND b.dept=?) OR (a.dept=? AND b.dept=?))",
+                           (work_request_id, dept_a, dept_b, dept_b, dept_a))["n"]
+
+    def asked_another_department(self, agent_id, work_request_id):
+        return bool(self.db.one("SELECT 1 FROM messages m JOIN agents a ON a.id=m.sender JOIN agents b ON "
+                                "b.id=m.recipient WHERE m.kind='chat' AND m.sender=? AND m.work_request_id IS ? AND "
+                                "b.dept!=a.dept LIMIT 1", (agent_id, work_request_id)))
+
     # ---------- agents ----------
     def seed_chief(self):
         with self.db.tx() as c:
@@ -435,11 +447,11 @@ class Store:
                 "acceptance": r["acceptance"], "dept": r["dept"], "agent_id": r["agent_id"],
                 "agent_name": agent["name"] if agent else None, "status": r["status"],
                 "work_request_id": r["work_request_id"], "created_at": r["created_at"],
-                "updated_at": r["updated_at"],
+                "updated_at": r["updated_at"], "needs": json.loads(r["needs"]),
                 "notes": self.db.q("SELECT * FROM task_notes WHERE task_id=? ORDER BY id", (tid,)),
                 "message_count": self.count_task_messages(tid), "source_pack": self.pack_summary(tid)}
 
-    def create_task(self, title, dept, description="", acceptance="", work_request_id=None):
+    def create_task(self, title, dept, description="", acceptance="", work_request_id=None, needs=()):
         d = self.get_department(dept)
         if d["status"] != "active":
             raise Conflict(f"Department {dept} is retired")
@@ -447,9 +459,9 @@ class Store:
             raise Invalid("Task title is required")
         with self.db.tx() as c:
             cur = c.execute("INSERT INTO tasks(title,description,acceptance,dept,agent_id,status,"
-                            "work_request_id,created_at,updated_at) VALUES(?,?,?,?,?,'todo',?,?,?)",
+                            "work_request_id,created_at,updated_at,needs) VALUES(?,?,?,?,?,'todo',?,?,?,?)",
                             (title.strip(), description, acceptance, dept, d["head_id"],
-                             work_request_id, now(), now()))
+                             work_request_id, now(), now(), json.dumps(list(needs))))
             tid = f"TK-{cur.lastrowid}"
             self.add_event("task.created", {"id": tid, "dept": dept, "work_request_id": work_request_id})
         return self.get_task(tid)

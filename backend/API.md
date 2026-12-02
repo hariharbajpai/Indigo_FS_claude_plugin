@@ -1,4 +1,4 @@
-# Flight Safety Command API (v0.12.0)
+# Flight Safety Command API (v0.13.0)
 
 Served by `backend/fsa/server.py` (Python standard library) together with the dashboard UI. `/flight-safety-agents:start` starts it on `http://127.0.0.1:4810` (or the next free port) and gives the Owner a link with `?token=...`.
 JSON everywhere except `POST /api/departments` (multipart) and `GET /api/events` (SSE). One local Owner.
@@ -30,6 +30,7 @@ Task       { "id":"TK-1","title":"...","description":"...","acceptance":"...","d
              "work_request_id":"WR-1","created_at":"...","updated_at":"...",
              "notes":[{"id":1,"task_id":"TK-1","author":"ag-2","status":"in_progress","note":"...","ts":"..."}],  // only in detail/list responses (always included)
              "message_count":3,
+             "needs":["TK-1"],  // tasks whose result this one builds on; it starts when they are done (or stopped by the Chief)
              "source_pack":null|{"coverage":"full|partial|none","sources":4,"issues":1,"version":1} }  // the File Checker's pack for the task; null = not checked yet, the department waits
 SourcePack { "task_id":"TK-1","work_request_id":"WR-1","agent_id":"checker","summary":"...","coverage":"full|partial|none",
              "issues":["Engine Manual rev ? is a superseded or withdrawn revision"],"version":1,"updated_at":"...",
@@ -151,7 +152,7 @@ data: {"id":55,"type":"message.created","ts":"...","data":{...}}
 ```
 Send `Last-Event-ID` (or `?since_id=55`) to replay missed events. A `: keepalive` comment is sent every 15s. The server also polls the DB every 0.5s so every change is pushed within 3s. UI pattern: on any event refetch the affected resource (`task.*` -> /api/tasks, `message.created` -> /api/messages, `brief.created`/`work_request.*` -> /api/work-requests, `agent.*`/`department.*` -> /api/org).
 
-### GET /api/health  ->  `{ "ok": true, "version": "0.12.0" }`  (no token needed)
+### GET /api/health  ->  `{ "ok": true, "version": "0.13.0" }`  (no token needed)
 
 ### Other paths
 Anything outside `/api/` serves the dashboard UI (`backend/fsa/web`); unknown paths return `index.html` so the UI can route itself.
